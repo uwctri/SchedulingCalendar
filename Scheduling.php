@@ -519,6 +519,30 @@ class Scheduling extends AbstractExternalModule
             session_write_close();
 
         try {
+            if ($action === 'set-user-setting') {
+                $username = $this->getSafeUser()?->getUsername();
+                if (empty($username)) {
+                    http_response_code(403);
+                    return ["success" => false, "msg" => "User not authenticated"];
+                }
+                $target_pid = $project_id ?? $this->getProjectId();
+                if (!empty($payload["settings"]) && is_array($payload["settings"])) {
+                    foreach ($payload["settings"] as $k => $v) {
+                        $key = $k === 'default-timezone' ? "user-default-tz-$username" : ($k === 'browser-timezone' ? "user-browser-tz-$username" : "user-$k-$username");
+                        $this->setProjectSetting($key, $v, $target_pid);
+                    }
+                    return ["success" => true, "msg" => "User settings saved"];
+                }
+                if (!empty($payload["setting"])) {
+                    $k = $payload["setting"];
+                    $key = $k === 'default-timezone' ? "user-default-tz-$username" : ($k === 'browser-timezone' ? "user-browser-tz-$username" : "user-$k-$username");
+                    $this->setProjectSetting($key, $payload["value"] ?? null, $target_pid);
+                    return ["success" => true, "msg" => "User setting saved"];
+                }
+                http_response_code(400);
+                return ["success" => false, "msg" => "No settings provided in payload"];
+            }
+
             if ($action === 'calendar-api')
                 return $this->process($payload, $project_id, $user_id);
             if ($action === 'survey-calendar-api')
@@ -1043,13 +1067,16 @@ class Scheduling extends AbstractExternalModule
                 $this->setProjectSetting("ics-hash-json", json_encode($json));
             }
         }
+        $project_id = $this->getProjectId();
         return [
             "username" => $username,
             "email" => $user ? $user->getEmail() : "",
             "name" => trim(($GLOBALS['user_firstname'] ?? '') . ' ' . ($GLOBALS['user_lastname'] ?? '')) ?: $username,
             "isCalendarAdmin" => $isAdmin,
             "isSuperUser" => $user ? $user->isSuperUser() : false,
-            "icsHash" => $hash
+            "icsHash" => $hash,
+            "timezone" => $username ? $this->getProjectSetting("user-default-tz-$username", $project_id) : null,
+            "browserTimezone" => $username ? $this->getProjectSetting("user-browser-tz-$username", $project_id) : null
         ];
     }
 
